@@ -1,0 +1,235 @@
+---
+title: "Lab 2"
+author: "Shawheen Ghezavat"
+format:
+  html:
+    embed-resources: true
+jupyter: python3
+---
+[View this project on GitHub](https://github.com/shxwheen/lab2)
+
+# 0. Data Import  
+```{python}
+# import libraries and dataset
+import numpy as np
+import pandas as pd
+from plotnine import *
+
+avocados = pd.read_csv("avocado-updated-2020.csv")
+avocados.head()
+```
+
+# 1. Data Description
+This dataset contains info about avocado prices and sales volume. It includes details such as the date, average price, total volume sold, and different size categories of avocados (4046, 4225, 4770, total_bags, small_bags, large_bags, xlarge_bags). It also specifies the type of avocado (conventional or organic), the year, and the geography of where the data was collected.
+
+# 2. Data Cleaning and Categorization 
+```{python}
+
+# first i'm looking for unique values in order to clean this data properly
+avocados['geography'].unique()
+
+# define lists for city, state, and regional geography names
+geo_city = [
+    'Albany', 'Atlanta', 'Baltimore/Washington', 'Boise', 'Boston',
+    'Buffalo/Rochester', 'Charlotte', 'Chicago', 'Cincinnati/Dayton', 'Columbus',
+    'Dallas/Ft. Worth', 'Denver', 'Detroit', 'Grand Rapids', 'Harrisburg/Scranton',
+    'Hartford/Springfield', 'Houston', 'Indianapolis', 'Jacksonville', 'Las Vegas',
+    'Los Angeles', 'Louisville', 'Miami/Ft. Lauderdale', 'Nashville',
+    'New Orleans/Mobile', 'New York', 'Orlando', 'Philadelphia', 'Phoenix/Tucson',
+    'Pittsburgh', 'Portland', 'Raleigh/Greensboro', 'Richmond/Norfolk', 'Roanoke',
+    'Sacramento', 'San Diego', 'San Francisco', 'Seattle', 'Spokane', 'St. Louis',
+    'Syracuse', 'Tampa'
+]
+geo_state = ['California', 'South Carolina']
+geo_region = [
+    'Great Lakes', 'Midsouth', 'Northeast', 'Northern New England', 'Plains',
+    'South Central', 'Southeast', 'West', 'West Tex/New Mexico'
+]
+
+# helper function assigns a geo_type label based on which list each name falls into
+def assign_geo_type(area):
+    if area in geo_city:
+        return 'city'
+    elif area in geo_state:
+        return 'state'
+    elif area in geo_region:
+        return 'region'
+    elif area == 'Total U.S.':
+        return 'US'
+    else:
+        return 'unknown'
+        
+# apply geo_type classification to dataset
+avocados['geo_type'] = avocados['geography'].apply(assign_geo_type)
+
+# rename numerical column names to readable labels for avocado sizes
+avocados = avocados.rename(columns={'4046': 'sm_av', '4225': 'lg_av', '4770': 'xl_av'})
+avocados.head()
+```
+
+# 3. Organic Small Avocados in 2017
+West region sold the most total organic, small Hass avocados in 2017.
+```{python}
+# filter for organic avocados from 2017 across geographic regions
+organic_2017 = avocados[(avocados['type'] == 'organic') & (avocados['year'] == 2017) & (avocados['geography'].isin(geo_region))]
+
+# find the row with the maximum 'sm_av' (small avocados) in the filtered data
+print(organic_2017.groupby('geography')['sm_av'].sum().sort_values(ascending=False))
+```
+
+# 4. Monthly Sales  
+The highest average volume of avocado sales is in the month of May.
+```{python}
+# convert date column to datetime type and extract month/day components
+avocados['date'] = pd.to_datetime(avocados['date'])
+avocados['month'] = avocados['date'].dt.month
+avocados['day'] = avocados['date'].dt.day
+
+# group by month and find which month has the highest total sales volume
+high_month = avocados.groupby('month')['total_volume'].max().sort_values(ascending=False)
+print(high_month)
+```
+
+# 5. Metro Areas  
+Los Angeles is the metro area which sold the most avocados.
+```{python}
+# filter for only metro areas
+clean_metro_df = avocados[avocados['geo_type'] == 'city']
+clean_metro_df
+
+# sort by metro areas with most volume to least
+metro_most = clean_metro_df.groupby('geography')['total_volume'].sum().sort_values(ascending=False)
+metro_most.idxmax()
+# identify top 5 metro areas by average total_volume
+avg_vols = clean_metro_df.groupby('geography')['total_volume'].mean()
+top5_metros = avg_vols.sort_values(ascending=False).head(5)
+top5_metros
+```
+```{python}
+# create a boxplot to show total avocado volume distribution across the top 5 metros
+
+top5_geos = top5_metros.index
+top5_df = clean_metro_df[clean_metro_df['geography'].isin(top5_geos)]
+top5_df
+(
+    ggplot(top5_df, aes(x='geography', y='total_volume'))
+    + geom_boxplot()
+    + labs(
+        title='Total Volume Boxplots for Top 5 Metro Areas (by average)',
+        x='Metro Area',
+        y='Total Avocado Volume Sold'
+    )
+)
+```
+
+# 6. California Regions
+I filtered the dataset to only include regions located in Califronia. These regions include LA, SD, SF, and Sacremento. 
+```{python}
+# subset dataset to include only California regions
+california = avocados[(avocados['geography'] == 'Los Angeles') | (avocados['geography'] == 'San Francisco') | (avocados['geography'] == 'Sacramento') | (avocados['geography'] == 'San Diego')]
+california.head()
+```
+
+# 7. Price Differences 
+In SF, we see that the price of organic and conventional avocados are the most different. 
+```{python}
+# compute mean avocado prices by type (organic vs conventional) for each California region
+mean_prices = california.pivot_table(index='geography', columns='type', values='average_price', aggfunc='mean')
+
+# calculate absolute difference to quantify price gaps
+mean_prices['abs_diff'] = (mean_prices['organic'] - mean_prices['conventional']).abs()
+
+# output stats for each city
+print(mean_prices[['conventional', 'organic', 'abs_diff']].sort_values('abs_diff', ascending=False))
+```
+```{python}
+# from plotnine import ggplot, aes, geom_boxplot, labs, theme, element_text
+
+# visualize average price differences between avocado types using a boxplot
+
+(
+    ggplot(california, aes(x='geography', y='average_price', fill='type')) +
+    geom_boxplot() +
+    labs(title='Avocado Price Comparison by Region and Type (CA)', x='California Region', y='Average Price (USD)')
+)
+```
+
+# 8. Proportion of Sizes
+```{python}
+# reshape dataset to long format for size category comparison (small, large, xlarge)
+california = california.melt(id_vars=['geography', 'type'], value_vars=['sm_av', 'lg_av', 'xl_av'], var_name='size', value_name='volume')
+
+# compute average sales volume per geography, type, and size
+ca_summary = (
+    california
+    .groupby(['geography', 'type', 'size'], as_index=False)
+    .agg({'volume': 'mean'})
+)
+
+# proportion calculation
+# for each combo geography and type, get volume values, divide each by the sum of volumes in that same group. store result as column 'proportion'
+ca_summary['proportion'] = ca_summary.groupby(['geography', 'type'])['volume'].transform(lambda x: x / x.sum())
+ca_summary.head()
+```
+
+```{python}
+# from plotnine import *
+
+# stacked bar chart to show proportional sales by avocado size and type for California regions
+
+(
+    ggplot(ca_summary, aes(x='geography', y='proportion', fill='size')) +
+    geom_bar(stat='identity', position='stack') +
+    facet_wrap('~type') +
+    labs(
+        title='Proportion of Average Hass Avocado Sales by Size',
+        x='Region of California',
+        y='Proportion'
+    ) +
+    theme_minimal() +
+    theme(axis_text_x=element_text(rotation=45, ha='right'))
+)
+```
+
+# 9. Housing Prices vs Avocado Prices
+After joining California housing and avocado price data, we observe a clear positive relationship between the two variables. Regions with higher avocado prices also tend to have higher housing prices. The correlation (~0.57) suggests a moderate positive association; not that avocados cause expensive housing, but that both reflect regional cost of living differences.
+
+```{python}
+# create housing price dataset for four California regions
+housing = pd.DataFrame({
+    'geography': ['Los Angeles', 'San Diego', 'San Francisco', 'Sacramento'],
+    'median_house_price': [750000, 800000, 1300000, 500000]
+})
+# only Cali regions in dataset
+california = avocados[(avocados['geography'] == 'Los Angeles') | (avocados['geography'] == 'San Francisco') | (avocados['geography'] == 'Sacramento') | (avocados['geography'] == 'San Diego')]
+
+# summarize avocado data to one row per region (based on avg)
+ava_summary = (
+    california
+    .groupby('geography', as_index=False)
+    .agg({'average_price': 'mean', 'total_volume': 'mean'})
+)
+
+# merge the two tables
+joined = pd.merge(ava_summary, housing, on='geography', how='inner')
+
+# compute correlation
+print("Correlation: ", joined['median_house_price'].corr(joined['average_price']))
+joined
+```
+```{python}
+# scatterplot with regression line showing relationship between avocado and housing prices
+
+(
+    ggplot(joined, aes(x='average_price', y='median_house_price', label='geography')) +
+    geom_point(size=4, color='darkgreen') +
+    geom_smooth(method='lm', se=False, color='black') +  # regression line
+    geom_text(nudge_y=30000, size=8) +
+    labs(
+        title='Relationship between Avocado Prices and Housing Prices in California Regions',
+        x='Average Avocado Price ($)',
+        y='Median House Price ($)'
+    ) +
+    theme_minimal()
+)
+```
